@@ -34,7 +34,7 @@
 
 Jetson Orin Nano를 상위 연산 및 관제 플랫폼으로 사용하고, STM32F411을 모듈의 센서 및 주변장치 제어기로 활용하였다. ESP32는 차량 구동부에 사용하였다. 하드웨어, 펌웨어, 상위 제어 소프트웨어를 분리하여 개발한 후 통합 시험을 진행하였다.
 <p align="center">
-  <img src="paper/framework.png" width="90%">
+  <img src="assets/framework.png" width="90%">
 </p>
 
 ## Detailed Implementation
@@ -46,7 +46,7 @@ Jetson Orin Nano를 상위 연산 및 관제 플랫폼으로 사용하고, STM32
 - 차량 구동 시스템: ESP32와 메카넘휠을 활용한 4륜 독립 구동 및 전방향 이동 구현
 - 통합 관제 시스템: 실시간 영상 스트리밍, 센서 데이터 모니터링 및 모듈별 관제 UI 구현
 <p align="center">
-  <img src="paper/ugv.png" width="50%">
+  <img src="assets/ugv.png" width="50%">
 </p>
 
 ## Achievements
