@@ -1,0 +1,1566 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>모듈형 핫스왑 다목적 무인 전술차량 (Team 1)</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&family=Rajdhani:wght@600&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe for Eye Tracking -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils@0.6/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/face_mesh.js" crossorigin="anonymous"></script>
+    
+    <style>
+        :root {
+            --primary-color: #00f3ff; /* 사이버 시안 */
+            --warning-color: #ff3333; /* 경고 레드 */
+            --bg-color: #0b0c10;
+            --panel-bg: rgba(11, 12, 16, 0.85);
+            --border-color: rgba(0, 243, 255, 0.3);
+        }
+
+        body {
+            margin: 0; padding: 0; background-color: var(--bg-color); color: var(--primary-color);
+            font-family: 'Noto Sans KR', 'Rajdhani', sans-serif;
+            overflow: hidden; height: 100vh; display: flex; justify-content: center; align-items: center;
+        }
+
+        /* === 메인 레이아웃 === */
+        #main-container {
+            position: relative; width: 100%; height: 100%;
+            max-width: 1920px; max-height: 1080px; background: #000;
+        }
+
+        #camera-stream {
+            width: 100%; height: 100%; object-fit: cover; opacity: 0.9;
+        }
+
+        /* === 상단 헤더 (타이틀 수정됨) === */
+        header {
+            position: absolute; top: 0; left: 0; width: 100%; height: 80px;
+            background: linear-gradient(180deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0) 100%);
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 0 30px; box-sizing: border-box; z-index: 10;
+        }
+
+        .brand-container {
+            display: flex; flex-direction: column; justify-content: center;
+        }
+
+        .brand-title {
+            font-family: 'Black Han Sans', sans-serif;
+            font-size: 26px; letter-spacing: 1px;
+            text-shadow: 0 0 10px var(--primary-color);
+            line-height: 1.2;
+        }
+
+        .brand-subtitle {
+            font-family: 'Share Tech Mono', sans-serif;
+            font-size: 14px; color: #aaa; letter-spacing: 2px;
+            margin-top: 2px;
+        }
+        
+        .hotswap-badge {
+            display: inline-block; background: var(--primary-color); color: #000;
+            padding: 2px 6px; border-radius: 2px; font-size: 12px; font-weight: bold;
+            margin-right: 8px; vertical-align: middle;
+        }
+
+        .system-status {
+            display: flex; gap: 25px; font-size: 18px; font-weight: 700;
+            font-family: 'Share Tech Mono', 'Noto Sans KR', monospace;
+            align-items: center;
+        }
+
+        /* 배터리 바 */
+        .battery-container { display: flex; align-items: center; gap: 10px; }
+        .battery-bar {
+            width: 150px; height: 12px; background: #333;
+            border: 1px solid var(--primary-color); position: relative;
+        }
+        .battery-fill {
+            height: 100%; background: var(--primary-color); width: 0%;
+            transition: width 0.5s ease; box-shadow: 0 0 10px var(--primary-color);
+        }
+
+        /* === 좌측: 시스템 로그 === */
+        #left-panel {
+            position: absolute; top: 110px; left: 30px; width: 320px;
+            background: var(--panel-bg);
+            border-left: 4px solid var(--primary-color);
+            padding: 15px; border-radius: 0 10px 10px 0; z-index: 5;
+        }
+        #log-window {
+            height: 250px; overflow-y: auto;
+            font-family: 'Share Tech Mono', 'Noto Sans KR', monospace;
+            font-size: 14px; color: #ccc; scrollbar-width: thin;
+        }
+        .log-entry { margin-bottom: 6px; border-bottom: 1px solid #333; padding-bottom: 3px; }
+        .log-time { color: var(--primary-color); margin-right: 5px; font-weight: bold; }
+
+        /* === 우측: 임무 제어 패널 === */
+        #right-panel {
+            position: absolute; top: 110px; right: 30px; width: 340px;
+            background: var(--panel-bg);
+            border-right: 4px solid var(--primary-color);
+            padding: 25px; border-radius: 10px 0 0 10px; z-index: 5;
+            transition: border-color 0.3s ease;
+        }
+
+        .panel-header {
+            font-family: 'Black Han Sans', sans-serif;
+            font-size: 24px; border-bottom: 2px solid var(--border-color);
+            padding-bottom: 12px; margin-bottom: 20px;
+            text-align: right; letter-spacing: 1px;
+        }
+
+        .module-ui { display: none; animation: slideIn 0.4s; }
+        .module-ui.active { display: block; }
+        @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+
+        button {
+            width: 100%; padding: 16px; margin-bottom: 12px;
+            background: rgba(0,0,0,0.5); border: 1px solid var(--primary-color);
+            color: var(--primary-color); font-family: 'Black Han Sans', sans-serif;
+            font-size: 20px; cursor: pointer; transition: all 0.2s; letter-spacing: 1px;
+        }
+        button:hover { background: var(--primary-color); color: #000; box-shadow: 0 0 15px var(--primary-color); }
+        button.danger { border-color: var(--warning-color); color: var(--warning-color); }
+        button.danger:hover { background: var(--warning-color); color: white; box-shadow: 0 0 15px var(--warning-color); }
+
+        .data-box {
+            background: rgba(255, 255, 255, 0.08);
+            padding: 12px; margin-bottom: 12px; border-radius: 4px;
+            display: flex; justify-content: space-between; font-weight: 700;
+            font-size: 16px; align-items: center;
+        }
+        .label-kr { font-size: 15px; color: #aaa; font-weight: 400; }
+
+        /* === 조준선 === */
+        #crosshair {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 250px; height: 250px; pointer-events: none; display: none; z-index: 4;
+            transition: top 0.1s ease-out, left 0.1s ease-out;
+        }
+        .ch-line { position: absolute; background: var(--warning-color); box-shadow: 0 0 8px red; }
+        .ch-h { top: 50%; left: 0; width: 100%; height: 2px; }
+        .ch-v { left: 50%; top: 0; height: 100%; width: 2px; }
+        .ch-circle {
+            position: absolute; top: 20px; left: 20px; right: 20px; bottom: 20px;
+            border: 2px solid var(--warning-color); border-radius: 50%; opacity: 0.6;
+            box-shadow: inset 0 0 10px red;
+        }
+        
+        /* === 시선 추적 PIP 화면 (우측 하단) === */
+        #eye-tracking-container {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            width: 480px;
+            height: 360px;
+            z-index: 15;
+            display: none;
+            background: rgba(0, 0, 0, 0.8);
+            border: 3px solid var(--primary-color);
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 0 20px rgba(0, 243, 255, 0.5);
+        }
+        
+        #eye-tracking-container.active {
+            display: block;
+        }
+        
+        #eyetracking-video {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        
+        #eyetracking-canvas {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        
+        .pip-label {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 243, 255, 0.9);
+            color: #000;
+            padding: 5px 12px;
+            border-radius: 5px;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 14px;
+            font-weight: bold;
+            z-index: 16;
+        }
+        
+        .eye-tracking-indicator {
+            position: absolute;
+            top: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 51, 51, 0.9);
+            color: white;
+            padding: 8px 20px;
+            border-radius: 20px;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 14px;
+            z-index: 20;
+            display: none;
+            box-shadow: 0 0 15px rgba(255, 51, 51, 0.8);
+        }
+        
+        .eye-tracking-indicator.active {
+            display: block;
+        }
+        
+        /* === 캘리브레이션 UI === */
+        #calibration-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.9);
+            display: none;
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+        }
+        
+        #calibration-overlay.active {
+            display: flex;
+        }
+        
+        .calibration-target {
+            width: 40px; height: 40px;
+            border: 3px solid var(--primary-color);
+            border-radius: 50%;
+            position: absolute;
+            animation: pulse 1s infinite;
+            transform: translate(-50%, -50%);
+        }
+        
+        .calibration-target::after {
+            content: '';
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            width: 8px; height: 8px;
+            background: var(--primary-color);
+            border-radius: 50%;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.7; }
+        }
+        
+        .calibration-text {
+            color: var(--primary-color);
+            font-size: 24px;
+            font-family: 'Black Han Sans', sans-serif;
+            position: absolute;
+            top: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            text-shadow: 0 0 10px rgba(0, 243, 255, 0.8);
+        }
+        
+        /* === 감도 조정 패널 === */
+        .sensitivity-panel {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            width: 280px;
+            background: var(--panel-bg);
+            border: 2px solid var(--primary-color);
+            border-radius: 8px;
+            padding: 15px;
+            z-index: 20;
+            display: none; /* 기본 숨김, 활성화 시 active 클래스로 표시 */
+            transition: all 0.3s ease;
+            max-height: 480px;
+            overflow: hidden;
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.2);
+        }
+        
+        .sensitivity-panel.minimized {
+            max-height: 50px; /* 타이틀 바 높이만큼 축소 */
+            background: rgba(0, 0, 0, 0.6);
+            border-color: rgba(0, 243, 255, 0.3);
+        }
+        
+        .sensitivity-panel.active {
+            display: block;
+        }
+        
+        .sensitivity-slider {
+            width: 100%;
+            margin: 10px 0;
+        }
+        
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 14px;
+            color: var(--primary-color);
+            margin-bottom: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="main-container">
+        <img id="camera-stream" src="/video_feed" alt="카메라 연결 대기 중...">
+
+        <div id="crosshair">
+            <div class="ch-circle"></div>
+            <div class="ch-line ch-h"></div>
+            <div class="ch-line ch-v"></div>
+        </div>
+        
+        <!-- 시선 추적 PIP 화면 -->
+        <div id="eye-tracking-container">
+            <video id="eyetracking-video" autoplay playsinline></video>
+            <canvas id="eyetracking-canvas" width="640" height="480"></canvas>
+            <div class="pip-label">EYE TRACKING</div>
+        </div>
+        
+        <!-- 시선 추적 활성화 인디케이터 -->
+        <div class="eye-tracking-indicator" id="eye-tracking-indicator">
+            👁️ EYE TRACKING ACTIVE
+        </div>
+        
+        <!-- 캘리브레이션 오버레이 -->
+        <div id="calibration-overlay">
+            <div class="calibration-target"></div>
+            <div class="calibration-text">
+                화면 중앙의 원을 3초간 응시하세요<br>
+                <span id="calibration-countdown">3</span>
+            </div>
+        </div>
+        
+        <!-- 감도 조정 패널 -->
+        <div class="sensitivity-panel" id="sensitivity-panel">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                <div style="font-family: 'Black Han Sans'; font-size: 18px; color: var(--primary-color);">감도 조정</div>
+                <button onclick="document.getElementById('sensitivity-panel').classList.toggle('minimized')" 
+                        style="width: auto; padding: 4px 12px; margin: 0; font-size: 14px; border-radius: 4px; background: rgba(0, 243, 255, 0.2); height: 30px; line-height: 1;">
+                    접기/펴기
+                </button>
+            </div>
+            
+            <div class="slider-label">
+                <span>좌우 감도</span>
+                <span id="sens-x-val">3.5</span>
+            </div>
+            <input type="range" class="sensitivity-slider" id="sens-x" min="1.0" max="6.0" step="0.1" value="3.5">
+            
+            <div class="slider-label">
+                <span>상하 감도</span>
+                <span id="sens-y-val">2.5</span>
+            </div>
+            <input type="range" class="sensitivity-slider" id="sens-y" min="1.0" max="5.0" step="0.1" value="2.5">
+            
+            <div class="slider-label">
+                <span>스무딩</span>
+                <span id="smooth-val">0.3</span>
+            </div>
+            <input type="range" class="sensitivity-slider" id="smooth" min="0.0" max="0.8" step="0.05" value="0.3">
+            
+            <button onclick="startCalibration()" style="margin-top: 10px; padding: 10px; font-size: 16px;">재 캘리브레이션</button>
+        </div>
+
+        <header>
+            <div class="brand-container">
+                <div class="brand-title">
+                    <span class="hotswap-badge">HOT-SWAP</span>
+                    다목적 무인 전술차량
+                </div>
+                <div class="brand-subtitle">Modular Tactical UGV Platform [Team 1]</div>
+            </div>
+            <div class="system-status">
+                <div id="connection-status" style="color:var(--primary-color)">● 시스템 정상</div>
+                <div class="battery-container">
+                    <span>BAT</span>
+                    <div class="battery-bar"><div id="battery-fill" class="battery-fill"></div></div>
+                    <span id="bat-text">0%</span>
+                </div>
+            </div>
+        </header>
+
+        <div id="left-panel">
+            <div style="margin-bottom:10px; border-bottom:1px solid #555; font-weight:bold;">시스템 로그 (System Log)</div>
+            <div id="log-window">
+                <div class="log-entry"><span class="log-time">SYS:</span> 핫스왑 제어 시스템 초기화...</div>
+            </div>
+            <!-- STM32 모터 각도 표시 -->
+            <div style="margin-top:15px; padding:10px; background:rgba(0,243,255,0.1); border:1px solid rgba(0,243,255,0.3); border-radius:5px; font-family:'Share Tech Mono', monospace; font-size:13px;">
+                <div style="font-weight:bold; margin-bottom:5px; color:var(--primary-color);">🎯 모터 각도 (STM32)</div>
+                <div id="motor-angle-display" style="color:#ccc;">Pan: 90° / Tilt: 90°</div>
+            </div>
+        </div>
+
+        <div id="right-panel">
+            <div class="panel-header" id="current-mode-text">대기 모드</div>
+
+            <div id="ui-IDLE" class="module-ui active">
+                <p style="text-align:center; color:#999; margin: 30px 0;">
+                    임무 모듈을 장착해 주세요.<br>
+                    (Waiting for Hot-Swap...)
+                </p>
+                <div class="data-box">
+                    <span class="label-kr">차체 제어 (Jetson)</span>
+                    <span style="color:lime">정상</span>
+                </div>
+            </div>
+
+            <div id="ui-RECON" class="module-ui">
+                <div class="data-box">
+                    <span class="label-kr">화생방 탐지</span>
+                    <span id="gas-val" style="color:lime">안전 (SAFE)</span>
+                </div>
+                <div class="data-box">
+                    <span class="label-kr">열화상 센서</span>
+                    <span style="color:#00f3ff">가동 중</span>
+                </div>
+                <button onclick="sendCommand('scan')">주변 정밀 스캔</button>
+            </div>
+
+            <div id="ui-FIRE" class="module-ui">
+                <div class="data-box">
+                    <span class="label-kr">표적 추적</span>
+                    <span style="color:red">추적 중지</span>
+                </div>
+                <button onclick="toggleTracking()">시선 유도 추적 (ON)</button>
+                <button class="danger" onclick="sendCommand('fire')">!!! 사격 개시 (FIRE) !!!</button>
+                
+                <!-- 키보드 제어 안내 -->
+                <div style="margin-top:15px; padding:10px; background:rgba(255,255,255,0.05); border-radius:5px; font-size:12px; line-height:1.6;">
+                    <div style="font-weight:bold; margin-bottom:5px; color:var(--primary-color);">⌨️ 키보드 제어</div>
+                    <div style="color:#aaa;">
+                        <b>WASD</b>: 상하좌우 (±10°)<br>
+                        <b>IJKL</b>: 미세조정 (±1°)<br>
+                        <b>T</b>: 시선추적 ON/OFF
+                    </div>
+                </div>
+            </div>
+
+            <div id="ui-SUPPLY" class="module-ui">
+                <div class="data-box">
+                    <span class="label-kr">보안 잠금</span>
+                    <span style="color:orange" id="lock-status">잠금 (LOCKED)</span>
+                </div>
+                <div class="data-box">
+                    <span class="label-kr">적재 중량</span>
+                    <span id="weight-val">15.4 KG</span>
+                </div>
+                <button onclick="sendCommand('unlock')">보안 잠금 해제</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 감도 슬라이더 이벤트 리스너
+        document.addEventListener('DOMContentLoaded', () => {
+            const sensXSlider = document.getElementById('sens-x');
+            const sensYSlider = document.getElementById('sens-y');
+            const smoothSlider = document.getElementById('smooth');
+            
+            if (sensXSlider) {
+                sensXSlider.addEventListener('input', (e) => {
+                    sensitivityX = parseFloat(e.target.value);
+                    document.getElementById('sens-x-val').textContent = sensitivityX.toFixed(1);
+                });
+            }
+            
+            if (sensYSlider) {
+                sensYSlider.addEventListener('input', (e) => {
+                    sensitivityY = parseFloat(e.target.value);
+                    document.getElementById('sens-y-val').textContent = sensitivityY.toFixed(1);
+                });
+            }
+            
+            if (smoothSlider) {
+                smoothSlider.addEventListener('input', (e) => {
+                    smoothingFactor = parseFloat(e.target.value);
+                    document.getElementById('smooth-val').textContent = smoothingFactor.toFixed(2);
+                });
+            }
+        });
+        
+        // MediaPipe 라이브러리 로드 확인
+        window.addEventListener('load', () => {
+            console.log("페이지 로드 완료");
+            console.log("FaceMesh 사용 가능:", typeof FaceMesh !== 'undefined');
+            console.log("Camera 사용 가능:", typeof Camera !== 'undefined');
+            
+            if (typeof FaceMesh === 'undefined' || typeof Camera === 'undefined') {
+                console.error("MediaPipe 라이브러리 로드 실패!");
+                addLog("MediaPipe 라이브러리 로드 실패 - 페이지 새로고침 필요", "ERR");
+            } else {
+                console.log("MediaPipe 라이브러리 로드 성공!");
+                addLog("시선 추적 라이브러리 준비 완료", "SYS");
+            }
+        });
+    
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(protocol + "//" + location.host + "/ws");
+        const logWindow = document.getElementById('log-window');
+        let currentMode = "IDLE";
+        
+        // 시선 추적 관련 변수
+        let eyeTrackingEnabled = false;
+        let faceMesh = null;
+        let camera = null;
+        let gazeX = 0.5;  // 0~1 normalized
+        let gazeY = 0.5;  // 0~1 normalized
+        
+        // 캘리브레이션용 raw gaze 값 (전역)
+        let currentRawGazeX = 0;
+        let currentRawGazeY = 0;
+        
+        // [추가] WebSocket 전송 throttle (100ms마다 한 번만 전송)
+        let lastGazeSendTime = 0;
+        const GAZE_SEND_INTERVAL = 100; // ms
+        
+        // ============================================================
+        // [추가] eye_tracking_v2.py 안정화 파라미터
+        // ============================================================
+        
+        // EAR (Eye Aspect Ratio) - 깜박임 감지
+        const BLINK_THRESHOLD = 0.16;
+        
+        // 시간 기반 LPF (Low Pass Filter) - raw 스무딩
+        const SMOOTH_TAU = 0.15;  // 초 단위 time constant
+        
+        // 출력 안정화 파라미터
+        const OUTPUT_DEADBAND = 0.005;        // 미세 지터 억제
+        const FAST_MOVE_THRESH = 0.12;        // fast 모드 기준
+        
+        const MAX_NORM_SPEED_SLOW = 0.8;      // norm/sec - 느린 움직임
+        const MAX_NORM_SPEED_FAST = 6.0;      // norm/sec - 빠른 움직임
+        
+        const NORM_SMOOTH_TAU_SLOW = 0.2;     // 느린 움직임: 부드럽게
+        const NORM_SMOOTH_TAU_FAST = 0.03;    // 빠른 움직임: 빠르게
+        
+        // 필터 상태 변수
+        let prevTime = Date.now();
+        let filtRawX = null;  // raw 스무딩 결과
+        let filtRawY = null;
+        let filtNormX = null; // norm 스무딩 결과
+        let filtNormY = null;
+        let lastGoodNorm = null; // 마지막 정상 좌표 (blink 시 유지)
+        
+        // ============================================================
+        
+        // 캘리브레이션 및 감도 조정
+        let calibrationOffsetX = 0;
+        let calibrationOffsetY = 0;
+        let sensitivityX = 3.5;
+        let sensitivityY = 2.5;
+        let smoothingFactor = 0.3;
+        let smoothedGazeX = 0.5;
+        let smoothedGazeY = 0.5;
+        let isCalibrating = false;
+        
+        // 4-point 캘리브레이션 데이터
+        const calibrationPoints = [
+            { x: 0.15, y: 0.15, label: "좌상단" },  // 좌상단
+            { x: 0.85, y: 0.15, label: "우상단" },  // 우상단
+            { x: 0.85, y: 0.85, label: "우하단" },  // 우하단
+            { x: 0.15, y: 0.85, label: "좌하단" }   // 좌하단
+        ];
+        let calibrationStep = 0;
+        let calibrationData = [];  // { raw: {x, y}, screen: {x, y} }
+        let calibrationMatrix = null;  // 변환 매트릭스
+        
+        // ============================================================
+        // [추가] 안정화 함수들
+        // ============================================================
+        
+        // 1차 저역통과필터 (LPF): alpha = 1 - exp(-dt/tau)
+        function lpfUpdate(prev, curr, dt, tau) {
+            if (prev === null) return curr;
+            if (tau <= 1e-6) return curr;
+            const alpha = 1.0 - Math.exp(-dt / tau);
+            return prev + (curr - prev) * alpha;
+        }
+        
+        // 데드밴드: 변화량이 deadband보다 작으면 이전값 유지
+        function applyDeadband(prev, curr, deadband) {
+            if (prev === null) return curr;
+            if (Math.abs(curr - prev) < deadband) return prev;
+            return curr;
+        }
+        
+        // Slew rate limiting: 초당 max_speed 이상으로는 변하지 않도록 제한
+        function slewLimit(prev, curr, dt, maxSpeed) {
+            if (prev === null) return curr;
+            const maxStep = maxSpeed * dt;
+            const delta = curr - prev;
+            if (delta > maxStep) return prev + maxStep;
+            if (delta < -maxStep) return prev - maxStep;
+            return curr;
+        }
+        
+        // EAR (Eye Aspect Ratio) 계산 - 눈 뜬 비율
+        function calculateEAR(eyeTop, eyeBottom, eyeLeft, eyeRight) {
+            const vertical = Math.sqrt(
+                Math.pow(eyeTop.x - eyeBottom.x, 2) + 
+                Math.pow(eyeTop.y - eyeBottom.y, 2)
+            );
+            const horizontal = Math.sqrt(
+                Math.pow(eyeLeft.x - eyeRight.x, 2) + 
+                Math.pow(eyeLeft.y - eyeRight.y, 2)
+            );
+            if (horizontal < 1e-6) return 0.0;
+            return vertical / horizontal;
+        }
+
+        ws.onopen = () => {
+            addLog("서버 연결 성공 (Connected)", "SYS");
+            const statusDiv = document.getElementById('connection-status');
+            statusDiv.innerText = "● 시스템 정상";
+            statusDiv.style.color = "var(--primary-color)";
+        };
+
+        ws.onclose = () => {
+            addLog("서버 연결 끊김! (Disconnected)", "ERR");
+            const statusDiv = document.getElementById('connection-status');
+            statusDiv.innerText = "● 연결 끊김";
+            statusDiv.style.color = "red";
+            
+            // [추가] 3초 후 자동 재연결 시도
+            setTimeout(() => {
+                addLog("재연결 시도 중...", "SYS");
+                location.reload(); // 페이지 새로고침으로 재연결
+            }, 3000);
+        };
+        
+        ws.onerror = (error) => {
+            console.error('WebSocket 에러:', error);
+            addLog("WebSocket 연결 오류 발생", "ERR");
+        };
+
+        ws.onmessage = function(event) {
+            const response = JSON.parse(event.data);
+            
+            // main.py는 {module_id: 0x01, data: {...}} 형식으로 전송
+            const moduleId = response.module_id;
+            const data = response.data || {};
+            
+            // 배터리는 임시로 고정값 (main.py에서 전송하지 않음)
+            updateBattery(85);
+
+            // 모듈 ID를 모드 문자열로 변환
+            const modeMap = {
+                null: "IDLE",
+                0x01: "RECON",
+                0x02: "FIRE",
+                0x03: "SUPPLY"
+            };
+            const newMode = modeMap[moduleId] || "IDLE";
+            
+            if (newMode !== currentMode) {
+                const modeNameKr = {
+                    "IDLE": "대기 모드", "RECON": "정찰 모듈",
+                    "FIRE": "사격 모듈", "SUPPLY": "보급 모듈"
+                };
+                addLog(`모듈 핫스왑 인식: [ ${modeNameKr[newMode]} ]`, "SWAP");
+                currentMode = newMode;
+                updateModuleUI(currentMode);
+            }
+            
+            // STM32 연결 상태 표시 (module_id가 null이 아니면 연결됨)
+            const stm32Status = document.getElementById('connection-status');
+            if (moduleId !== null && moduleId !== undefined) {
+                if (!stm32Status.innerText.includes('STM32')) {
+                    stm32Status.innerText = "● 시스템 정상 (STM32 연결됨)";
+                    addLog("STM32 연결 완료", "SYS");
+                }
+            } else {
+                if (stm32Status.innerText.includes('STM32')) {
+                    stm32Status.innerText = "● 시스템 정상 (STM32 대기중)";
+                }
+            }
+            
+            // 모터 각도 표시
+            if (data.pan_angle !== undefined && data.tilt_angle !== undefined) {
+                const angleDisplay = document.getElementById('motor-angle-display');
+                if (angleDisplay) {
+                    angleDisplay.innerText = `Pan: ${data.pan_angle}° / Tilt: ${data.tilt_angle}°`;
+                }
+            }
+            
+            // 센서 데이터 업데이트
+            if (currentMode === 'RECON') {
+                // 정찰 모듈: 가스, 온도, 습도
+                if (data.gas !== undefined) {
+                    const gasVal = document.getElementById('gas-val');
+                    if (gasVal) {
+                        gasVal.innerText = data.gas > 300 ? "위험 (DANGER)" : "안전 (SAFE)";
+                        gasVal.style.color = data.gas > 300 ? "red" : "lime";
+                    }
+                }
+            } else if (currentMode === 'SUPPLY') {
+                // 보급 모듈: 무게, 잠금상태, 적재상태
+                if (data.weight !== undefined) {
+                    const weightVal = document.getElementById('weight-val');
+                    if (weightVal) {
+                        weightVal.innerText = (data.weight / 1000).toFixed(1) + " KG";
+                    }
+                }
+                if (data.lock_state !== undefined) {
+                    const lockStatus = document.getElementById('lock-status');
+                    if (lockStatus) {
+                        lockStatus.innerText = data.lock_state === 0 ? "잠금 (LOCKED)" : "해제 (UNLOCKED)";
+                        lockStatus.style.color = data.lock_state === 0 ? "orange" : "lime";
+                    }
+                }
+            }
+        };
+
+        function updateModuleUI(mode) {
+            const titleMap = {
+                "IDLE": "대기 모드 (STANDBY)",
+                "RECON": "정찰 임무 수행 (RECON)",
+                "FIRE": "원격 사격 통제 (FIRE)",
+                "SUPPLY": "물자 보급 지원 (SUPPLY)"
+            };
+            document.getElementById('current-mode-text').innerText = titleMap[mode] || mode;
+
+            document.querySelectorAll('.module-ui').forEach(el => el.classList.remove('active'));
+            const activeUI = document.getElementById("ui-" + mode);
+            if (activeUI) activeUI.classList.add('active');
+
+            // 모드별 테마 색상 변경
+            const themeColors = {
+                "IDLE": "#00f3ff",      // 사이버 시안 (기본)
+                "RECON": "#00ff66",     // 밝은 녹색 (정찰)
+                "FIRE": "#ff3333",      // 경고 레드 (사격)
+                "SUPPLY": "#ffaa00"     // 주황색 (보급)
+            };
+            
+            const themeColor = themeColors[mode] || themeColors["IDLE"];
+            const root = document.documentElement;
+            root.style.setProperty('--primary-color', themeColor);
+            
+            // 사격 모드 시각 효과
+            const rightPanel = document.getElementById('right-panel');
+            const leftPanel = document.getElementById('left-panel');
+            const crosshair = document.getElementById('crosshair');
+            const headerTitle = document.querySelector('.panel-header');
+            
+            if (mode === 'FIRE') {
+                rightPanel.style.borderRightColor = themeColor;
+                leftPanel.style.borderLeftColor = themeColor;
+                headerTitle.style.borderBottomColor = themeColor;
+                crosshair.style.display = 'block';
+            } else {
+                rightPanel.style.borderRightColor = themeColor;
+                leftPanel.style.borderLeftColor = themeColor;
+                headerTitle.style.borderBottomColor = `rgba(${hexToRgb(themeColor)}, 0.3)`;
+                crosshair.style.display = 'none';
+                
+                // 사격 모드가 아니면 시선 추적 자동 종료
+                if (eyeTrackingEnabled) {
+                    toggleTracking();
+                }
+            }
+        }
+        
+        function hexToRgb(hex) {
+            const r = parseInt(hex.slice(1, 3), 16);
+            const g = parseInt(hex.slice(3, 5), 16);
+            const b = parseInt(hex.slice(5, 7), 16);
+            return `${r}, ${g}, ${b}`;
+        }
+        
+        // 캘리브레이션 시작
+        function startCalibration() {
+            if (!eyeTrackingEnabled) {
+                addLog("시선 추적을 먼저 활성화하세요", "ERR");
+                return;
+            }
+            
+            addLog("4-포인트 캘리브레이션 시작", "SYS");
+            calibrationStep = 0;
+            calibrationData = [];
+            nextCalibrationPoint();
+        }
+        
+        // 다음 캘리브레이션 포인트
+        function nextCalibrationPoint() {
+            if (calibrationStep >= calibrationPoints.length) {
+                // 캘리브레이션 완료 - 변환 매트릭스 계산
+                calculateCalibrationMatrix();
+                document.getElementById('calibration-overlay').classList.remove('active');
+                isCalibrating = false;
+                addLog("캘리브레이션 완료!", "SYS");
+                return;
+            }
+            
+            isCalibrating = true;
+            const point = calibrationPoints[calibrationStep];
+            const overlay = document.getElementById('calibration-overlay');
+            const target = document.querySelector('.calibration-target');
+            const text = document.querySelector('.calibration-text');
+            const countdown = document.getElementById('calibration-countdown');
+            
+            overlay.classList.add('active');
+            
+            // 타겟 위치 설정 (화면 비율 좌표)
+            target.style.left = (point.x * 100) + '%';
+            target.style.top = (point.y * 100) + '%';
+            
+            // 안내 텍스트
+            text.innerHTML = `${point.label} 모서리의 원을 응시하세요<br><span id="calibration-countdown">3</span>`;
+            
+            let count = 3;
+            const samples = [];
+            
+            // 0.1초마다 샘플링
+            const sampleInterval = setInterval(() => {
+                // 현재 눈동자 위치의 raw 값 사용
+                samples.push({ x: currentRawGazeX, y: currentRawGazeY });
+            }, 100);
+            
+            // 1초마다 카운트다운
+            const countdownInterval = setInterval(() => {
+                count--;
+                document.getElementById('calibration-countdown').textContent = count;
+                
+                if (count <= 0) {
+                    clearInterval(countdownInterval);
+                    clearInterval(sampleInterval);
+                    
+                    // 평균 계산
+                    if (samples.length > 0) {
+                        const avgRawX = samples.reduce((sum, s) => sum + s.x, 0) / samples.length;
+                        const avgRawY = samples.reduce((sum, s) => sum + s.y, 0) / samples.length;
+                        
+                        calibrationData.push({
+                            raw: { x: avgRawX, y: avgRawY },
+                            screen: { x: point.x, y: point.y }
+                        });
+                        
+                        addLog(`${point.label} 완료 (${calibrationStep + 1}/4)`, "SYS");
+                    }
+                    
+                    calibrationStep++;
+                    
+                    // 다음 포인트로 (0.5초 대기)
+                    setTimeout(nextCalibrationPoint, 500);
+                }
+            }, 1000);
+        }
+        
+        // 캘리브레이션 매트릭스 계산 (Affine Transformation)
+        function calculateCalibrationMatrix() {
+            if (calibrationData.length < 4) {
+                addLog("캘리브레이션 데이터 부족", "ERR");
+                return;
+            }
+            
+            // X축과 Y축을 독립적으로 선형 회귀
+            // screen_x = a0 + a1*raw_x
+            // screen_y = b0 + b1*raw_y
+            
+            const n = calibrationData.length;
+            
+            // X축 계산
+            let sumRawX = 0, sumScreenX = 0, sumRawX2 = 0, sumRawX_ScreenX = 0;
+            for (const data of calibrationData) {
+                sumRawX += data.raw.x;
+                sumScreenX += data.screen.x;
+                sumRawX2 += data.raw.x * data.raw.x;
+                sumRawX_ScreenX += data.raw.x * data.screen.x;
+            }
+            
+            const denomX = n * sumRawX2 - sumRawX * sumRawX;
+            if (Math.abs(denomX) < 0.0001) {
+                addLog("캘리브레이션 실패: X축 데이터가 변하지 않음", "ERR");
+                // 기본값 사용
+                calibrationMatrix = {
+                    scaleX: 1.0,
+                    scaleY: 1.0,
+                    offsetX: 0.0,
+                    offsetY: 0.0
+                };
+                return;
+            }
+            
+            const a1 = (n * sumRawX_ScreenX - sumRawX * sumScreenX) / denomX;
+            const a0 = (sumScreenX - a1 * sumRawX) / n;
+            
+            // Y축 계산
+            let sumRawY = 0, sumScreenY = 0, sumRawY2 = 0, sumRawY_ScreenY = 0;
+            for (const data of calibrationData) {
+                sumRawY += data.raw.y;
+                sumScreenY += data.screen.y;
+                sumRawY2 += data.raw.y * data.raw.y;
+                sumRawY_ScreenY += data.raw.y * data.screen.y;
+            }
+            
+            const denomY = n * sumRawY2 - sumRawY * sumRawY;
+            if (Math.abs(denomY) < 0.0001) {
+                addLog("캘리브레이션 실패: Y축 데이터가 변하지 않음", "ERR");
+                // 기본값 사용
+                calibrationMatrix = {
+                    scaleX: 1.0,
+                    scaleY: 1.0,
+                    offsetX: 0.0,
+                    offsetY: 0.0
+                };
+                return;
+            }
+            
+            const b1 = (n * sumRawY_ScreenY - sumRawY * sumScreenY) / denomY;
+            const b0 = (sumScreenY - b1 * sumRawY) / n;
+            
+            calibrationMatrix = {
+                scaleX: a1,
+                scaleY: b1,
+                offsetX: a0,
+                offsetY: b0
+            };
+            
+            console.log("캘리브레이션 매트릭스:", calibrationMatrix);
+            addLog(`매트릭스: scale(${a1.toFixed(2)}, ${b1.toFixed(2)}) offset(${a0.toFixed(2)}, ${b0.toFixed(2)})`, "SYS");
+            
+            // 정확도 검증
+            let totalError = 0;
+            for (const data of calibrationData) {
+                const predictedX = a0 + a1 * data.raw.x;
+                const predictedY = b0 + b1 * data.raw.y;
+                const errorX = Math.abs(predictedX - data.screen.x);
+                const errorY = Math.abs(predictedY - data.screen.y);
+                totalError += errorX + errorY;
+            }
+            const avgError = totalError / (n * 2);
+            addLog(`평균 오차: ${(avgError * 100).toFixed(1)}%`, "SYS");
+        }
+        
+        // 시선 추적 토글
+        function toggleTracking() {
+            console.log("toggleTracking 호출됨, 현재 상태:", eyeTrackingEnabled);
+            eyeTrackingEnabled = !eyeTrackingEnabled;
+            const indicator = document.getElementById('eye-tracking-indicator');
+            const container = document.getElementById('eye-tracking-container');
+            
+            if (eyeTrackingEnabled) {
+                console.log("시선 추적 시작");
+                addLog("시선 추적 시작 중...", "SYS");
+                indicator.classList.add('active');
+                container.classList.add('active');
+                document.getElementById('sensitivity-panel').classList.add('active');
+                initEyeTracking();
+                
+                // 3초 후 자동 캘리브레이션
+                setTimeout(() => {
+                    if (eyeTrackingEnabled) {
+                        startCalibration();
+                    }
+                }, 3000);
+            } else {
+                console.log("시선 추적 중지");
+                addLog("시선 추적 중지", "SYS");
+                indicator.classList.remove('active');
+                container.classList.remove('active');
+                document.getElementById('sensitivity-panel').classList.remove('active');
+                stopEyeTracking();
+            }
+        }
+        
+        // MediaPipe 시선 추적 초기화
+        async function initEyeTracking() {
+            try {
+                console.log("=== 시선 추적 초기화 시작 ===");
+
+                // HTTPS/Secure Context 확인 -> getUserMedia 에러 방지
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    const errorMsg = "카메라 권한을 얻을 수 없습니다. (Secure Context 필요)\n" +
+                                     "외부 접속 시 'http://' 대신 'https://'를 사용해야 합니다.\n" +
+                                     "브라우저 주소창이 'https://'로 시작하는지 확인해주세요.";
+                    alert(errorMsg);
+                    throw new Error("navigator.mediaDevices.getUserMedia undefined. HTTPS 사용 필수.");
+                }
+
+                const videoElement = document.getElementById('eyetracking-video');
+                
+                // FaceMesh 객체 확인
+                if (typeof FaceMesh === 'undefined') {
+                    throw new Error("FaceMesh 라이브러리가 로드되지 않았습니다. 페이지를 새로고침해주세요.");
+                }
+                
+                console.log("✓ FaceMesh 라이브러리 확인됨");
+                
+                // Camera 객체 확인
+                if (typeof Camera === 'undefined') {
+                    throw new Error("Camera 라이브러리가 로드되지 않았습니다. 페이지를 새로고침해주세요.");
+                }
+                
+                console.log("✓ Camera 라이브러리 확인됨");
+                
+                // MediaPipe FaceMesh 초기화
+                console.log("FaceMesh 인스턴스 생성 중...");
+                faceMesh = new FaceMesh({
+                    locateFile: (file) => {
+                        const url = `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/${file}`;
+                        console.log("FaceMesh 파일 로드:", url);
+                        return url;
+                    }
+                });
+                
+                console.log("✓ FaceMesh 인스턴스 생성 완료");
+                
+                faceMesh.setOptions({
+                    maxNumFaces: 1,
+                    refineLandmarks: true,
+                    minDetectionConfidence: 0.5,
+                    minTrackingConfidence: 0.5
+                });
+                
+                console.log("✓ FaceMesh 옵션 설정 완료");
+                
+                faceMesh.onResults(onFaceMeshResults);
+                
+                console.log("✓ FaceMesh 결과 콜백 등록 완료");
+                
+                // 웹캠 카메라 시작
+                console.log("Camera 인스턴스 생성 중...");
+                camera = new Camera(videoElement, {
+                    onFrame: async () => {
+                        if (eyeTrackingEnabled && faceMesh) {
+                            await faceMesh.send({image: videoElement});
+                        }
+                    },
+                    width: 640,
+                    height: 480
+                });
+                
+                console.log("✓ Camera 인스턴스 생성 완료");
+                console.log("카메라 시작 요청 중...");
+                
+                await camera.start();
+                
+                console.log("✓✓✓ 카메라 시작 완료! ✓✓✓");
+                addLog("시선 추적 활성화 완료", "SYS");
+                
+            } catch (error) {
+                console.error("❌ 시선 추적 초기화 오류:", error);
+                console.error("오류 상세:", error.stack);
+                addLog("시선 추적 실패: " + error.message, "ERR");
+                eyeTrackingEnabled = false;
+                document.getElementById('eye-tracking-indicator').classList.remove('active');
+                document.getElementById('eye-tracking-container').classList.remove('active');
+            }
+        }
+        
+        // 시선 추적 중지
+        function stopEyeTracking() {
+            try {
+                if (camera) {
+                    camera.stop();
+                    camera = null;
+                }
+                if (faceMesh) {
+                    faceMesh.close();
+                    faceMesh = null;
+                }
+            } catch (error) {
+                console.error("시선 추적 중지 오류:", error);
+            }
+        }
+        
+        // MediaPipe 결과 처리
+        function onFaceMeshResults(results) {
+            if (!eyeTrackingEnabled) {
+                return;
+            }
+            
+            // PIP 화면에 랜드마크 그리기
+            drawLandmarks(results);
+            
+            if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
+                return;
+            }
+            
+            const landmarks = results.multiFaceLandmarks[0];
+        
+        // PIP 화면에 MediaPipe 랜드마크 그리기
+        function drawLandmarks(results) {
+            const canvas = document.getElementById('eyetracking-canvas');
+            const ctx = canvas.getContext('2d');
+            
+            // 캔버스 클리어
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
+                // 얼굴 감지 안됨 표시
+                ctx.fillStyle = 'rgba(255, 51, 51, 0.7)';
+                ctx.font = '20px Share Tech Mono';
+                ctx.fillText('NO FACE DETECTED', 180, 240);
+                return;
+            }
+            
+            const landmarks = results.multiFaceLandmarks[0];
+            
+            // 얼굴 윤곽선 그리기
+            ctx.strokeStyle = 'rgba(0, 243, 255, 0.3)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let i = 0; i < landmarks.length; i++) {
+                const x = landmarks[i].x * canvas.width;
+                const y = landmarks[i].y * canvas.height;
+                if (i === 0) ctx.moveTo(x, y);
+            }
+            ctx.stroke();
+            
+            // 눈 영역 강조 (왼쪽 눈)
+            const leftEyeIndices = [33, 133, 159, 145];
+            ctx.strokeStyle = 'rgba(0, 255, 102, 0.8)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            leftEyeIndices.forEach((idx, i) => {
+                const x = landmarks[idx].x * canvas.width;
+                const y = landmarks[idx].y * canvas.height;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.closePath();
+            ctx.stroke();
+            
+            // 눈 영역 강조 (오른쪽 눈)
+            const rightEyeIndices = [362, 263, 386, 374];
+            ctx.beginPath();
+            rightEyeIndices.forEach((idx, i) => {
+                const x = landmarks[idx].x * canvas.width;
+                const y = landmarks[idx].y * canvas.height;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.closePath();
+            ctx.stroke();
+            
+            // 눈동자 중심 그리기 (왼쪽)
+            const leftIris = landmarks[468];
+            ctx.fillStyle = 'rgba(255, 255, 0, 0.8)';
+            ctx.beginPath();
+            ctx.arc(leftIris.x * canvas.width, leftIris.y * canvas.height, 5, 0, 2 * Math.PI);
+            ctx.fill();
+            
+            // 눈동자 중심 그리기 (오른쪽)
+            const rightIris = landmarks[473];
+            ctx.beginPath();
+            ctx.arc(rightIris.x * canvas.width, rightIris.y * canvas.height, 5, 0, 2 * Math.PI);
+            ctx.fill();
+            
+            // 시선 벡터 그리기 (왼쪽 눈)
+            const leftEyeCenter = {
+                x: (landmarks[33].x + landmarks[133].x) / 2 * canvas.width,
+                y: (landmarks[159].y + landmarks[145].y) / 2 * canvas.height
+            };
+            ctx.strokeStyle = 'rgba(255, 0, 0, 0.8)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(leftEyeCenter.x, leftEyeCenter.y);
+            ctx.lineTo(leftIris.x * canvas.width, leftIris.y * canvas.height);
+            ctx.stroke();
+            
+            // 시선 벡터 그리기 (오른쪽 눈)
+            const rightEyeCenter = {
+                x: (landmarks[362].x + landmarks[263].x) / 2 * canvas.width,
+                y: (landmarks[386].y + landmarks[374].y) / 2 * canvas.height
+            };
+            ctx.beginPath();
+            ctx.moveTo(rightEyeCenter.x, rightEyeCenter.y);
+            ctx.lineTo(rightIris.x * canvas.width, rightIris.y * canvas.height);
+            ctx.stroke();
+            
+            // 정보 표시
+            ctx.fillStyle = 'rgba(0, 243, 255, 0.9)';
+            ctx.font = '12px Share Tech Mono';
+            ctx.fillText('FACE DETECTED', 10, canvas.height - 60);
+            ctx.fillText(`GAZE: (${gazeX.toFixed(3)}, ${gazeY.toFixed(3)})`, 10, canvas.height - 40);
+            
+            if (calibrationMatrix) {
+                ctx.fillText(`MATRIX MODE`, 10, canvas.height - 20);
+                ctx.fillStyle = 'rgba(0, 255, 102, 0.9)';
+                ctx.fillText('4-POINT CALIBRATED ✓', canvas.width - 180, canvas.height - 20);
+            } else {
+                ctx.fillText(`SENS: X=${sensitivityX.toFixed(1)} Y=${sensitivityY.toFixed(1)}`, 10, canvas.height - 20);
+            }
+        }
+            
+            // ============================================================
+            // [수정] 안정화된 시선 추적 로직
+            // ============================================================
+            
+            // 시간 계산 (dt)
+            const now = Date.now();
+            const dt = Math.max(0.001, (now - prevTime) / 1000.0);  // 초 단위
+            prevTime = now;
+            
+            // 눈 랜드마크
+            const leftIris = landmarks[468];
+            const leftEyeLeft = landmarks[33];
+            const leftEyeRight = landmarks[133];
+            const leftEyeTop = landmarks[159];
+            const leftEyeBottom = landmarks[145];
+            
+            const rightIris = landmarks[473];
+            const rightEyeLeft = landmarks[362];
+            const rightEyeRight = landmarks[263];
+            const rightEyeTop = landmarks[386];
+            const rightEyeBottom = landmarks[374];
+            
+            // EAR 계산 (눈 뜬 비율)
+            const earLeft = calculateEAR(leftEyeTop, leftEyeBottom, leftEyeLeft, leftEyeRight);
+            const earRight = calculateEAR(rightEyeTop, rightEyeBottom, rightEyeLeft, rightEyeRight);
+            const ear = (earLeft + earRight) * 0.5;
+            
+            // 깜박임 감지 - EAR이 낮으면 좀표 갱신 중지
+            if (ear < BLINK_THRESHOLD) {
+                // 마지막 정상 좌표를 유지하고 현재 프레임은 건너뜀
+                if (lastGoodNorm !== null) {
+                    gazeX = lastGoodNorm.x;
+                    gazeY = lastGoodNorm.y;
+                    updateCrosshairPosition();
+                }
+                return; // 현재 프레임 처리 종료
+            }
+            
+            // 눈 기준 상대 위치 계산
+            const leftEyeWidth = Math.abs(leftEyeRight.x - leftEyeLeft.x);
+            const leftEyeHeight = Math.abs(leftEyeBottom.y - leftEyeTop.y);
+            const leftEyeCenterX = (leftEyeLeft.x + leftEyeRight.x) / 2;
+            const leftEyeCenterY = (leftEyeTop.y + leftEyeBottom.y) / 2;
+            
+            const leftGazeX = (leftIris.x - leftEyeCenterX) / leftEyeWidth;
+            const leftGazeY = (leftIris.y - leftEyeCenterY) / leftEyeHeight;
+            
+            const rightEyeWidth = Math.abs(rightEyeRight.x - rightEyeLeft.x);
+            const rightEyeHeight = Math.abs(rightEyeBottom.y - rightEyeTop.y);
+            const rightEyeCenterX = (rightEyeLeft.x + rightEyeRight.x) / 2;
+            const rightEyeCenterY = (rightEyeTop.y + rightEyeBottom.y) / 2;
+            
+            const rightGazeX = (rightIris.x - rightEyeCenterX) / rightEyeWidth;
+            const rightGazeY = (rightIris.y - rightEyeCenterY) / rightEyeHeight;
+            
+            // 양쪽 눈 평균 (raw 값)
+            let rawX = (leftGazeX + rightGazeX) / 2;
+            let rawY = (leftGazeY + rightGazeY) / 2;
+            
+            // raw 좌표 저장 (캘리브레이션용)
+            currentRawGazeX = rawX;
+            currentRawGazeY = rawY;
+            
+            // 1단계: Raw 스무딩 (시간 기반 LPF)
+            filtRawX = lpfUpdate(filtRawX, rawX, dt, SMOOTH_TAU);
+            filtRawY = lpfUpdate(filtRawY, rawY, dt, SMOOTH_TAU);
+            
+            // 2단계: 화면 좌표로 변환
+            let xNorm, yNorm;
+            
+            if (calibrationMatrix) {
+                // 캘리브레이션 매트릭스 사용
+                xNorm = calibrationMatrix.offsetX + calibrationMatrix.scaleX * filtRawX;
+                yNorm = calibrationMatrix.offsetY + calibrationMatrix.scaleY * filtRawY;
+            } else {
+                // 기본 감도 기반 매핑
+                xNorm = 0.5 - (filtRawX * sensitivityX) + calibrationOffsetX;
+                yNorm = 0.5 + (filtRawY * sensitivityY) + calibrationOffsetY;
+            }
+            
+            // 범위 제한
+            xNorm = Math.max(0.0, Math.min(1.0, xNorm));
+            yNorm = Math.max(0.0, Math.min(1.0, yNorm));
+            
+            // 3단계: Adaptive 모드 결정 (큰 이동이면 fast)
+            let moveMag = 0.0;
+            if (filtNormX !== null && filtNormY !== null) {
+                const dx = xNorm - filtNormX;
+                const dy = yNorm - filtNormY;
+                moveMag = Math.sqrt(dx * dx + dy * dy);
+            }
+            
+            const fastMode = moveMag > FAST_MOVE_THRESH;
+            const maxSpeed = fastMode ? MAX_NORM_SPEED_FAST : MAX_NORM_SPEED_SLOW;
+            const tauNorm = fastMode ? NORM_SMOOTH_TAU_FAST : NORM_SMOOTH_TAU_SLOW;
+            
+            // 4단계: 데드밴드 (미세 지터 억제) - fast면 약화
+            const db = OUTPUT_DEADBAND * (fastMode ? 0.3 : 1.0);
+            xNorm = applyDeadband(filtNormX, xNorm, db);
+            yNorm = applyDeadband(filtNormY, yNorm, db);
+            
+            // 5단계: 속도 제한 (Slew rate limiting)
+            xNorm = slewLimit(filtNormX, xNorm, dt, maxSpeed);
+            yNorm = slewLimit(filtNormY, yNorm, dt, maxSpeed);
+            
+            // 6단계: Norm LPF - fast면 tau 작게(빠르게 추종)
+            filtNormX = lpfUpdate(filtNormX, xNorm, dt, tauNorm);
+            filtNormY = lpfUpdate(filtNormY, yNorm, dt, tauNorm);
+            
+            // 최종 출력
+            gazeX = filtNormX;
+            gazeY = filtNormY;
+            
+            // 마지막 정상 좌표 저장
+            lastGoodNorm = { x: gazeX, y: gazeY };
+            
+            // 십자선 위치 업데이트
+            updateCrosshairPosition();
+            
+            // [수정] 시선 추적 좌표를 STM32로 전송 (throttle 적용)
+            const sendNow = Date.now();
+            if (eyeTrackingEnabled && ws.readyState === WebSocket.OPEN) {
+                if (sendNow - lastGazeSendTime >= GAZE_SEND_INTERVAL) {
+                    try {
+                        ws.send(JSON.stringify({
+                            gaze_x: gazeX,
+                            gaze_y: gazeY
+                        }));
+                        lastGazeSendTime = sendNow;
+                    } catch (error) {
+                        console.error('시선 추적 데이터 전송 실패:', error);
+                    }
+                }
+            }
+        }
+        
+        // 십자선 위치 업데이트
+        function updateCrosshairPosition() {
+            const crosshair = document.getElementById('crosshair');
+            const container = document.getElementById('main-container');
+            
+            if (eyeTrackingEnabled && currentMode === 'FIRE') {
+                const x = gazeX * container.offsetWidth;
+                const y = gazeY * container.offsetHeight;
+                
+                crosshair.style.left = x + 'px';
+                crosshair.style.top = y + 'px';
+            }
+        }
+        
+        // PIP 화면에 MediaPipe 랜드마크 그리기
+        function drawLandmarks(results) {
+            const canvas = document.getElementById('eyetracking-canvas');
+            const ctx = canvas.getContext('2d');
+            
+            // 캔버스 클리어
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
+                // 얼굴 감지 안됨 표시
+                ctx.fillStyle = 'rgba(255, 51, 51, 0.7)';
+                ctx.font = '20px Share Tech Mono';
+                ctx.fillText('NO FACE DETECTED', 180, 240);
+                return;
+            }
+            
+            const landmarks = results.multiFaceLandmarks[0];
+            
+            // 얼굴 윤곽선 그리기
+            ctx.strokeStyle = 'rgba(0, 243, 255, 0.5)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let i = 0; i < landmarks.length; i++) {
+                const x = landmarks[i].x * canvas.width;
+                const y = landmarks[i].y * canvas.height;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+            
+            // 눈 영역 강조 (왼쪽 눈)
+            const leftEyeIndices = [33, 133, 159, 145];
+            ctx.strokeStyle = 'rgba(0, 255, 102, 0.8)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            leftEyeIndices.forEach((idx, i) => {
+                const x = landmarks[idx].x * canvas.width;
+                const y = landmarks[idx].y * canvas.height;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.closePath();
+            ctx.stroke();
+            
+            // 눈 영역 강조 (오른쪽 눈)
+            const rightEyeIndices = [362, 263, 386, 374];
+            ctx.beginPath();
+            rightEyeIndices.forEach((idx, i) => {
+                const x = landmarks[idx].x * canvas.width;
+                const y = landmarks[idx].y * canvas.height;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.closePath();
+            ctx.stroke();
+            
+            // 눈동자 중심 그리기 (왼쪽)
+            const leftIris = landmarks[468];
+            ctx.fillStyle = 'rgba(255, 255, 0, 0.8)';
+            ctx.beginPath();
+            ctx.arc(leftIris.x * canvas.width, leftIris.y * canvas.height, 5, 0, 2 * Math.PI);
+            ctx.fill();
+            
+            // 눈동자 중심 그리기 (오른쪽)
+            const rightIris = landmarks[473];
+            ctx.beginPath();
+            ctx.arc(rightIris.x * canvas.width, rightIris.y * canvas.height, 5, 0, 2 * Math.PI);
+            ctx.fill();
+            
+            // 시선 벡터 그리기 (왼쪽 눈)
+            const leftEyeCenter = {
+                x: (landmarks[33].x + landmarks[133].x) / 2 * canvas.width,
+                y: (landmarks[159].y + landmarks[145].y) / 2 * canvas.height
+            };
+            ctx.strokeStyle = 'rgba(255, 0, 0, 0.8)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(leftEyeCenter.x, leftEyeCenter.y);
+            ctx.lineTo(leftIris.x * canvas.width, leftIris.y * canvas.height);
+            ctx.stroke();
+            
+            // 시선 벡터 그리기 (오른쪽 눈)
+            const rightEyeCenter = {
+                x: (landmarks[362].x + landmarks[263].x) / 2 * canvas.width,
+                y: (landmarks[386].y + landmarks[374].y) / 2 * canvas.height
+            };
+            ctx.beginPath();
+            ctx.moveTo(rightEyeCenter.x, rightEyeCenter.y);
+            ctx.lineTo(rightIris.x * canvas.width, rightIris.y * canvas.height);
+            ctx.stroke();
+            
+            // 정보 표시
+            ctx.fillStyle = 'rgba(0, 243, 255, 0.9)';
+            ctx.font = '14px Share Tech Mono';
+            ctx.fillText('FACE DETECTED', 10, canvas.height - 40);
+            ctx.fillText(`GAZE: (${gazeX.toFixed(2)}, ${gazeY.toFixed(2)})`, 10, canvas.height - 20);
+        }
+        
+        // 주기적으로 십자선 위치 업데이트
+        setInterval(() => {
+            if (eyeTrackingEnabled && currentMode === 'FIRE') {
+                updateCrosshairPosition();
+            }
+        }, 30);
+
+        function updateBattery(val) {
+            document.getElementById('battery-fill').style.width = val + "%";
+            document.getElementById('bat-text').innerText = val + "%";
+            const fill = document.getElementById('battery-fill');
+            if (val < 30) fill.style.background = "var(--warning-color)";
+            else fill.style.background = "var(--primary-color)";
+        }
+
+        function addLog(msg, type) {
+            const time = new Date().toLocaleTimeString().split(' ')[0];
+            const div = document.createElement('div');
+            div.className = 'log-entry';
+            let color = "#ccc";
+            if(type === "ERR") color = "red";
+            if(type === "SWAP") color = "yellow";
+            div.innerHTML = `<span class="log-time" style="color:${color}">[${type}]</span> ${msg}`;
+            logWindow.appendChild(div);
+            logWindow.scrollTop = logWindow.scrollHeight;
+        }
+
+        function sendCommand(action) {
+            if (ws.readyState === WebSocket.OPEN) {
+                try {
+                    ws.send(JSON.stringify({action: action}));
+                    const actionKr = { "scan": "스캔 명령", "fire": "사격 신호", "unlock": "잠금 해제", "move": "이동" };
+                    addLog(`${actionKr[action] || action} 전송됨`, "CMD");
+                } catch (error) {
+                    console.error('명령 전송 실패:', error);
+                    addLog("명령 전송 실패 - 연결 확인 필요", "ERR");
+                }
+            } else {
+                addLog("서버 연결 끊김 - 명령 전송 불가", "ERR");
+            }
+        }
+
+        document.addEventListener('keydown', (e) => {
+            // 1, 2, 3 키로 모드 강제 전환 (테스트용)
+            if (e.key === '1') {
+                updateModuleUI('RECON');
+                addLog("강제 모드 전환: 정찰 모듈", "SYS");
+            } else if (e.key === '2') {
+                updateModuleUI('FIRE');
+                addLog("강제 모드 전환: 사격 모듈", "SYS");
+            } else if (e.key === '3') {
+                updateModuleUI('SUPPLY');
+                addLog("강제 모드 전환: 보급 모듈", "SYS");
+            }
+            
+            // 기본 키 입력 전송 (연결 상태 확인)
+            if (ws.readyState === WebSocket.OPEN) {
+                try {
+                    ws.send(JSON.stringify({key: e.key, action: 'input'}));
+                } catch (error) {
+                    console.error('키 입력 전송 실패:', error);
+                }
+            }
+            
+            // T 키로 시선 추적 토글 (FIRE 모드일 때만)
+            if ((e.key === 't' || e.key === 'T') && currentMode === 'FIRE') {
+                toggleTracking();
+            }
+            
+            // [추가] WASD/IJKL 키로 STM32 모터 직접 제어
+            const motorCommands = {
+                'w': 'up',
+                'W': 'up',
+                's': 'down',
+                'S': 'down',
+                'a': 'left',
+                'A': 'left',
+                'd': 'right',
+                'D': 'right',
+                'i': 'tilt_up_fine',
+                'I': 'tilt_up_fine',
+                'k': 'tilt_down_fine',
+                'K': 'tilt_down_fine',
+                'j': 'pan_left_fine',
+                'J': 'pan_left_fine',
+                'l': 'pan_right_fine',
+                'L': 'pan_right_fine'
+            };
+            
+            if (motorCommands[e.key] && ws.readyState === WebSocket.OPEN) {
+                try {
+                    ws.send(JSON.stringify({
+                        motor_cmd: motorCommands[e.key]
+                    }));
+                    
+                    const cmdLabel = {
+                        'up': '상승(+10°)',
+                        'down': '하강(-10°)',
+                        'left': '좌회전(-10°)',
+                        'right': '우회전(+10°)',
+                        'tilt_up_fine': '미세상승(+1°)',
+                        'tilt_down_fine': '미세하강(-1°)',
+                        'pan_left_fine': '미세좌(-1°)',
+                        'pan_right_fine': '미세우(+1°)'
+                    };
+                    addLog(`모터 제어: ${cmdLabel[motorCommands[e.key]]}`, "CMD");
+                } catch (error) {
+                    console.error('모터 명령 전송 실패:', error);
+                }
+            }
+        });
+    </script>
+</body>
+</html>
